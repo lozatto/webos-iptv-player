@@ -876,6 +876,67 @@ describe('phone page setup', () => {
     dom.window.close();
   });
 
+  it('shows the TV\'s sync settings with a masked password and sends only what changed', async () => {
+    const fetchMock = vi.fn((url: string, options?: { method?: string; body?: string }) => {
+      if (url.indexOf('/uploads?token=') === 0) return Promise.resolve(response([]));
+      if (url === '/setup-state?token=abc123') {
+        return Promise.resolve(response({
+          playlists: [],
+          xtreamAccounts: [],
+          manualEpgSources: [],
+          onlineSubtitles: {},
+          ai: {},
+          sync: {
+            url: 'https://host/dav/iptv-sync.json',
+            username: 'u1',
+            passwordConfigured: true,
+            includeSources: false,
+          },
+        }));
+      }
+      if (url === '/setup-actions?token=abc123' && options?.method === 'POST') {
+        return Promise.resolve(response({ id: 21, type: 'sync' }, 201));
+      }
+      if (url === '/setup-actions/21?token=abc123') {
+        return Promise.resolve(response({ id: 21, pending: false }));
+      }
+      return Promise.resolve(response({ error: 'unexpected request' }, 500));
+    });
+    const dom = new JSDOM(PAGE_HTML, {
+      runScripts: 'dangerously',
+      url: 'http://host/?token=abc123',
+      beforeParse(window) {
+        Object.defineProperty(window.navigator, 'languages', { value: ['en'] });
+        window.fetch = fetchMock as unknown as typeof window.fetch;
+        window.HTMLFormElement.prototype.reportValidity = () => true;
+      },
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const form = dom.window.document.querySelector<HTMLFormElement>('.config-fields[data-action="sync"]')!;
+    const field = (name: string) => form.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!;
+    expect(field('syncUrl').value).toBe('https://host/dav/iptv-sync.json');
+    expect(field('syncUsername').value).toBe('u1');
+    expect(field('syncPassword').value).toBe('********');
+    expect(field('syncSources').value).toBe('off');
+    expect(form.closest('details')!.querySelector('summary')!.textContent).toContain('Sync between TVs');
+
+    field('syncSources').value = 'on';
+    field('syncSources').dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const post = fetchMock.mock.calls.find(call =>
+      call[0] === '/setup-actions?token=abc123' && call[1]?.method === 'POST');
+    expect(JSON.parse(String(post![1]?.body))).toEqual({
+      type: 'sync',
+      url: 'https://host/dav/iptv-sync.json',
+      username: 'u1',
+      includeSources: true,
+    });
+    dom.window.close();
+  });
+
   it('hides the TV\'s key when the phone clears Server URL, and shows no stale mask after saving', async () => {
     let state = {
       baseUrl: 'http://ai.test/v1',

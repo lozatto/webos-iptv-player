@@ -1,7 +1,7 @@
 // The Setup tab: pairing, sources, EPG, online subtitles, AI settings, and
 // M3U uploads; also the language menu and the page's static strings.
 import { uploadPath, type UploadListItem } from '../shared/upload';
-import type { AiState, ManualEpgSource, OnlineSubtitleState, SetupActionPayload, SetupState } from '../shared/setup';
+import type { AiState, ManualEpgSource, OnlineSubtitleState, SetupActionPayload, SetupState, SyncSetupState } from '../shared/setup';
 import { authenticatedUrl, onTokenRejected, onTokenReplaced, rejectSetupToken, setSetupToken, setupToken } from './auth';
 import { isLocale, locale, LOCALE_CODES, localeName, setLocale, tr, trPlural, type Locale, type MessageKey } from './i18n';
 import * as remote from './remote';
@@ -93,6 +93,7 @@ languageResults.addEventListener('click', event => {
 });
 
 const aiForm = query<HTMLFormElement>('[data-action="ai"]');
+const syncForm = query<HTMLFormElement>('[data-action="sync"]');
 const epgSourceList = byId('epg-source-list');
 const addEpgSource = byId<HTMLButtonElement>('add-epg-source');
 
@@ -432,6 +433,10 @@ function submitSetup(form: HTMLFormElement): void {
     submitAiSetup(form);
     return;
   }
+  if (action === 'sync') {
+    submitSyncSetup(form);
+    return;
+  }
   if (!form.reportValidity()) return;
   const payload: Record<string, string> = { type: action || '' };
   form.querySelectorAll<Field>('[name]').forEach((input) => {
@@ -502,6 +507,20 @@ function submitAiSetup(form: HTMLFormElement): void {
   if (apiKey !== undefined) payload.apiKey = apiKey;
   if (extraHeaders !== undefined) payload.extraHeaders = extraHeaders;
   save(form, payload, () => clearMarks(form, true));
+}
+
+function submitSyncSetup(form: HTMLFormElement): void {
+  if (!form.reportValidity()) return;
+  const payload: Extract<SetupActionPayload, { type: 'sync' }> = {
+    type: 'sync',
+    url: field(form, 'syncUrl').value.trim(),
+    username: field(form, 'syncUsername').value.trim(),
+    includeSources: field(form, 'syncSources').value === 'on',
+  };
+  // The TV keeps an unsent password only for the same file and login.
+  const password = credentialUpdate(form, 'syncPassword');
+  if (password !== undefined) payload.password = password;
+  save(form, payload, () => clearMarks(form, false));
 }
 
 function sourceSwitch(sourceId: string, enabled: boolean): HTMLButtonElement {
@@ -610,6 +629,18 @@ function renderSetupState(state: Partial<SetupState>): void {
   refresh();
   renderSubtitleState(state.onlineSubtitles || ({} as OnlineSubtitleState));
   renderAiState(state.ai || ({} as AiState));
+  renderSyncState(state.sync || ({} as SyncSetupState));
+}
+
+function renderSyncState(state: SyncSetupState): void {
+  const setValue = (name: string, value: string): void => {
+    const input = field(syncForm, name);
+    if (!input.dataset.dirty) input.value = value;
+  };
+  setValue('syncUrl', state.url || '');
+  setValue('syncUsername', state.username || '');
+  setValue('syncPassword', state.passwordConfigured ? CREDENTIAL_MASK : '');
+  setValue('syncSources', state.includeSources ? 'on' : 'off');
 }
 
 // New text for what the TV last sent, leaving the forms alone: the state may
@@ -731,7 +762,7 @@ addEpgSource.addEventListener('click', () => {
   inputs[inputs.length - 1].focus();
 });
 field(aiForm, 'baseUrl').addEventListener('input', guardAiSecrets);
-for (const secretForm of [subtitleForm, aiForm]) {
+for (const secretForm of [subtitleForm, aiForm, syncForm]) {
   const markDirty = (event: Event): void => {
     (event.target as HTMLElement).dataset.dirty = 'true';
   };

@@ -1,5 +1,5 @@
 import { createLogger } from '../logger';
-import type { AiState, ManualEpgSource, SetupState } from '../shared/setup';
+import type { AiState, ManualEpgSource, SetupState, SyncSetupState } from '../shared/setup';
 import {
   booleanValue,
   httpUrl,
@@ -10,7 +10,7 @@ import {
 
 const log = createLogger('setup');
 
-export type { AiState, ManualEpgSource, OnlineSubtitleState, SetupState } from '../shared/setup';
+export type { AiState, ManualEpgSource, OnlineSubtitleState, SetupState, SyncSetupState } from '../shared/setup';
 
 function defaultAiState(): AiState {
   return { baseUrl: '', model: '', apiKeyConfigured: false, extraHeadersConfigured: false };
@@ -26,6 +26,27 @@ function aiState(value: unknown): AiState {
     log.warn('Invalid AI state; publishing defaults', 'event=setup.ai_state.invalid',
       'reason=' + (e instanceof Error ? e.message.replace(/\s+/g, '_') : 'unknown'));
     return defaultAiState();
+  }
+}
+
+function defaultSyncState(): SyncSetupState {
+  return { url: '', username: '', passwordConfigured: false, includeSources: false };
+}
+
+// Shown on the phone as typed on the TV, so an address the TV rejects still
+// reads back; a malformed state falls back like the AI one.
+function syncState(value: unknown): SyncSetupState {
+  if (value === undefined) return defaultSyncState();
+  try {
+    const input = objectValue(value);
+    return {
+      url: stringValue(input.url, 'sync file URL', 4096, false),
+      username: stringValue(input.username, 'sync username', 256, false),
+      passwordConfigured: booleanValue(input.passwordConfigured, 'sync password status'),
+      includeSources: booleanValue(input.includeSources, 'sync sources'),
+    };
+  } catch {
+    return defaultSyncState();
   }
 }
 
@@ -134,6 +155,7 @@ export function parseSetupState(value: unknown): SetupState {
       ),
     },
     ai: aiState(input.ai),
+    sync: syncState(input.sync),
   };
 }
 
@@ -153,6 +175,7 @@ export class SetupStateStore {
       opensubtitlesUsername: '',
     },
     ai: defaultAiState(),
+    sync: defaultSyncState(),
   };
 
   set(state: SetupState): void {
@@ -166,6 +189,7 @@ export class SetupStateStore {
       })),
       onlineSubtitles: { ...state.onlineSubtitles },
       ai: { ...state.ai },
+      sync: { ...state.sync },
     };
   }
 
@@ -180,6 +204,7 @@ export class SetupStateStore {
       })),
       onlineSubtitles: { ...this.state.onlineSubtitles },
       ai: { ...this.state.ai },
+      sync: { ...this.state.sync },
     };
   }
 }

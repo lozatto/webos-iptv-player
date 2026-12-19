@@ -233,6 +233,12 @@ describe('setup state', () => {
       apiKeyConfigured: true,
       extraHeadersConfigured: false,
     },
+    sync: {
+      url: 'https://host/dav/iptv-sync.json',
+      username: 'u3',
+      passwordConfigured: true,
+      includeSources: false,
+    },
   };
 
   it('accepts a loopback snapshot and returns it only with the setup token', async () => {
@@ -261,6 +267,7 @@ describe('setup state', () => {
           opensubtitlesPassword: 'p1',
         },
         ai: { ...state.ai, apiKey: 'k3', extraHeaders: 'api-key: k4' },
+        sync: { ...state.sync, password: 'p3' },
       }),
     });
     expect(put.status).toBe(200);
@@ -270,6 +277,7 @@ describe('setup state', () => {
     expect(saved).not.toHaveProperty('onlineSubtitles.opensubtitlesPassword');
     expect(saved).not.toHaveProperty('ai.apiKey');
     expect(saved).not.toHaveProperty('ai.extraHeaders');
+    expect(saved).not.toHaveProperty('sync.password');
   });
 
   it('keeps the rest of the snapshot when the AI server URL is invalid', async () => {
@@ -288,6 +296,18 @@ describe('setup state', () => {
     expect(warn).toHaveBeenCalledWith('[setup]', expect.any(String), 'event=setup.ai_state.invalid',
       'reason=Invalid_AI_server_URL');
     warn.mockRestore();
+  });
+
+  it('defaults the sync state for an app that publishes none', async () => {
+    const { sync: _sync, ...older } = state;
+    const put = await fetch(`${baseUrl}/setup-state`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(older),
+    });
+    expect(put.status).toBe(200);
+    const saved = await (await fetch(`${baseUrl}/setup-state?token=${setupToken}`)).json();
+    expect(saved.sync).toEqual({ url: '', username: '', passwordConfigured: false, includeSources: false });
   });
 
   it('defaults the AI state for an app that publishes none', async () => {
@@ -440,6 +460,26 @@ describe('setup actions', () => {
     })).status).toBe(400);
     expect((await postAction({
       type: 'ai', baseUrl: 'file:///tmp/a', model: 'm1',
+    })).status).toBe(400);
+  });
+
+  it('accepts sync settings, keeping the password as typed', async () => {
+    expect((await postAction({
+      type: 'sync', url: ' https://host/dav/s.json ', username: ' u1 ', password: ' p1 ', includeSources: true,
+    })).status).toBe(201);
+    expect((await postAction({
+      type: 'sync', url: '', username: '', includeSources: false,
+    })).status).toBe(201);
+    const actions = await (await fetch(`${baseUrl}/setup-actions`)).json();
+    expect(actions.slice(-2)).toEqual([
+      { id: expect.any(Number), type: 'sync', url: 'https://host/dav/s.json', username: 'u1', password: ' p1 ', includeSources: true },
+      { id: expect.any(Number), type: 'sync', url: '', username: '', includeSources: false },
+    ]);
+    expect((await postAction({
+      type: 'sync', url: 'ftp://host/s.json', username: '', includeSources: false,
+    })).status).toBe(400);
+    expect((await postAction({
+      type: 'sync', url: '', username: '', includeSources: 'yes',
     })).status).toBe(400);
   });
 

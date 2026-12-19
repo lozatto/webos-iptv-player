@@ -18,6 +18,7 @@ const { storage } = vi.hoisted(() => ({
     setOnlineSubtitleConfig: vi.fn(() => true),
     getLlmConfig: vi.fn(() => ({ baseUrl: '', model: '', apiKey: '', extraHeaders: '' })),
     setLlmConfig: vi.fn(() => true),
+    get: vi.fn((_key: string, fallback: unknown) => fallback),
   },
 }));
 vi.mock('./storage-service', () => ({ StorageService: storage }));

@@ -1517,6 +1517,66 @@ export const StorageService = {
     }
   },
 
+  // Whole maps, keyed `${accountId}|${kind}|${itemId}`, for sync between TVs.
+  getAllWatchlist(): Record<string, WatchlistEntry> {
+    return cloneValue(userData ? userData.watchlist : get<Record<string, WatchlistEntry>>('watchlist', {}));
+  },
+  replaceAllWatchlist(all: Record<string, WatchlistEntry>): void {
+    const next = cloneValue(all);
+    if (!userData) {
+      set('watchlist', next);
+      return;
+    }
+    const toRecord = (entry: WatchlistEntry) => record(watchlistKey(entry), entry, {
+      scope: `${entry.accountId}|${entry.kind}`,
+      updatedAt: entry.addedAt,
+    });
+    const previous = userData.watchlist;
+    userData.watchlist = next;
+    syncUserRecords(
+      'watchlist',
+      Object.keys(previous).map(key => toRecord(previous[key])),
+      Object.keys(next).map(key => toRecord(next[key])),
+    );
+  },
+  getAllCatalogMarks(): Record<string, CatalogMark> {
+    return cloneValue(userData ? userData.marks : get<Record<string, CatalogMark>>('catalog_marks', {}));
+  },
+  replaceAllCatalogMarks(all: Record<string, CatalogMark>): void {
+    const next = cloneValue(all);
+    if (!userData) {
+      set('catalog_marks', next);
+      return;
+    }
+    const toRecord = (mark: CatalogMark) => record(markKey(mark), mark, { updatedAt: mark.updatedAt });
+    const previous = userData.marks;
+    userData.marks = next;
+    syncUserRecords(
+      'playback-progress',
+      Object.keys(previous).map(key => toRecord(previous[key])),
+      Object.keys(next).map(key => toRecord(next[key])),
+    );
+  },
+  getAllResume(): Record<string, ResumeEntry> {
+    return cloneValue(userData ? userData.resume : fallbackResume());
+  },
+  replaceAllResume(all: Record<string, ResumeEntry>): void {
+    const next = cloneValue(all);
+    trimResume(next);
+    if (!userData) {
+      set('resume', next);
+      return;
+    }
+    const toRecord = (entry: ResumeEntry) => record(resumeKey(entry), entry, { updatedAt: entry.updatedAt });
+    const previous = userData.resume;
+    userData.resume = next;
+    syncUserRecords(
+      'playback-progress',
+      Object.keys(previous).map(key => toRecord(previous[key])),
+      Object.keys(next).map(key => toRecord(next[key])),
+    );
+  },
+
   getOnlineSubtitleConfig(): OnlineSubtitleConfig {
     const s = get<Partial<OnlineSubtitleConfig>>('online_subtitles', {});
     return {

@@ -236,6 +236,16 @@ const {
   };
 });
 
+vi.mock('../services/sync/sync-service', () => ({
+  SyncService: {
+    getConfig: vi.fn(() => ({ url: '', username: '', password: '', includeSources: false })),
+    setConfig: vi.fn(),
+    getStatus: vi.fn(() => ({ state: 'off', lastSyncAt: 0 })),
+    subscribe: vi.fn(() => () => {}),
+    sync: vi.fn(() => Promise.resolve({ state: 'off', lastSyncAt: 0 })),
+  },
+}));
+
 vi.mock('../services/storage-service', () => ({
   NUMBER_ENTRY_OSD_TIMEOUT_MS_OPTIONS: [1200, 1800, 2500, 3000, 3500],
   LIVE_RECONNECT_ATTEMPT_OPTIONS: [0, 1, 2, 3, 4, 5, -1],

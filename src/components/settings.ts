@@ -70,6 +70,8 @@ import {
 } from './dropdown';
 import { qrDataUrl } from '../utils/qr';
 import { createLogger } from '../utils/logger';
+import { formatTime } from '../utils/time';
+import { SyncService, type SyncConfig, type SyncStatus } from '../services/sync/sync-service';
 import { findSubtitleLanguage, searchSubtitleLanguages, SUBTITLE_PRESETS } from '../../shared/subtitle-languages';
 import { ParentalControlService, isResumeConcealed, isWatchlistConcealed } from '../services/parental-control';
 import { parentalPinSupported } from '../services/parental-pin';
@@ -586,6 +588,30 @@ function formatExpiry(expiresAt: number | null): string {
   });
 }
 
+function syncStatusText(status: SyncStatus): string {
+  switch (status.state) {
+    case 'off': return t('settings.syncOff');
+    case 'syncing': return t('settings.syncSyncing');
+    case 'ok':
+      return status.lastSyncAt
+        ? t('settings.syncLast', { time: formatTime(new Date(status.lastSyncAt)) })
+        : t('settings.syncNever');
+    case 'error':
+      switch (status.failure) {
+        case 'url': return t('settings.syncFailedUrl');
+        case 'auth': return t('settings.syncFailedAuth');
+        case 'network': return t('settings.syncFailedNetwork');
+        case 'invalid': return t('settings.syncFailedInvalid');
+        default: return t('settings.syncFailed');
+      }
+  }
+}
+
+function syncStatusTone(status: SyncStatus): string {
+  if (status.state === 'error') return ' err';
+  return status.state === 'ok' && status.lastSyncAt ? ' ok' : '';
+}
+
 /** What the app does after Settings closes: reload = re-fetch playlist/EPG;
  *  apply = re-render for display-only changes; reset = erase local app data;
  *  edit-channels = open the channel list in edit mode; cancel = discard. */
@@ -679,6 +705,7 @@ export class Settings {
       status.textContent = ProgramGenres.statusText();
       status.hidden = !status.textContent;
     });
+    SyncService.subscribe(status => this.showSyncStatus(status));
     this.focusScope = Focus.register({
       id: 'view.settings',
       mode: () => container.querySelector('.dropdown.open') ? 'menu' : 'pane',
@@ -902,6 +929,7 @@ export class Settings {
     const tzOffset = StorageService.getEpgTzOffset();
     const os = StorageService.getOnlineSubtitleConfig();
     const ai = StorageService.getLlmConfig();
+    const sync = SyncService.getConfig();
     this.renderedSubtitleLanguage = os.preferredLanguage;
     const theme = StorageService.getTheme();
     this.selectedTheme = theme;
@@ -1455,6 +1483,40 @@ export class Settings {
                   <div class="settings-item-hint">${t('settings.resetAppDescription')}</div>
                 </div>
               </div>
+              <div class="settings-section" data-key="sync-section">
+                <h3 class="settings-section-title">${t('settings.sync')}</h3>
+                <div class="settings-item-hint sync-intro">${t('settings.syncHint')}</div>
+                <div class="settings-row">
+                  <div class="settings-field wide">
+                    <label>${t('settings.syncFileUrl')}</label>
+                    <input type="url" class="settings-input" data-focusable data-key="sync-url" id="sync-url"
+                           value="${sync.url}" placeholder="https://host/dav/iptv-sync.json">
+                    <div class="settings-item-hint">${t('settings.syncFileUrlHint')}</div>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-field">
+                    <label>${t('settings.username')}</label>
+                    <input type="text" class="settings-input" data-focusable data-key="sync-user" id="sync-user"
+                           value="${sync.username}" placeholder="username">
+                  </div>
+                  <div class="settings-field">
+                    <label>${t('settings.password')}</label>
+                    <input type="password" class="settings-input" data-focusable data-key="sync-pass" id="sync-pass"
+                           value="${sync.password}" placeholder="password">
+                  </div>
+                </div>
+                <div class="settings-item">
+                  <div class="settings-item-title">${t('settings.syncSources')}</div>
+                  ${toggleGroup('sync-sources', [{ value: 'on', label: t('settings.on') }, { value: 'off', label: t('settings.off') }], sync.includeSources ? 'on' : 'off')}
+                  <div class="settings-item-hint">${t('settings.syncSourcesHint')}</div>
+                </div>
+                <div class="settings-row ai-test-row">
+                  <button class="btn btn-secondary" data-focusable data-key="sync-now" id="sync-now">${t('settings.syncNow')}</button>
+                  <div class="${`ai-status${syncStatusTone(SyncService.getStatus())}`}" id="sync-status" data-key="sync-status"
+                       aria-live="polite">${syncStatusText(SyncService.getStatus())}</div>
+                </div>
+              </div>
             </div>
 
             <div class="settings-about">
@@ -1779,6 +1841,8 @@ export class Settings {
       void this.checkXtreamAccount(el);
     } else if (el.id === 'ai-test-connection') {
       void this.testAiConnection();
+    } else if (el.id === 'sync-now') {
+      void this.syncNow();
     } else if (el.classList.contains('xtream-live-categories')) {
       this.openLiveCategories(el);
     } else if (el.classList.contains('source-toggle')) {
@@ -3106,6 +3170,16 @@ export class Settings {
       this.setAiTestEnabled(true);
       this.setAiStatus('', '');
     }
+    if (changed.sync) {
+      const sync = SyncService.getConfig();
+      update('sync-url', sync.url);
+      update('sync-user', sync.username);
+      update('sync-pass', sync.password);
+      const value = sync.includeSources ? 'on' : 'off';
+      this.container.querySelectorAll<HTMLElement>('#sync-sources .toggle-option').forEach((option) => {
+        option.classList.toggle('active', option.dataset.value === value);
+      });
+    }
   }
 
   // Turning genres on first says how much will be sent, counting in the
@@ -3233,6 +3307,36 @@ export class Settings {
     const button = $('#ai-test-connection', this.container);
     // Stays focusable while busy, so the D-pad stays on it; OK meanwhile does nothing.
     button?.classList.toggle('is-busy', !enabled);
+  }
+
+  private syncFormConfig(): SyncConfig {
+    const value = (id: string) => ($(`#${id}`, this.container) as HTMLInputElement | null)?.value ?? '';
+    return {
+      url: value('sync-url').trim(),
+      username: value('sync-user').trim(),
+      password: value('sync-pass'),
+      includeSources: $('#sync-sources .toggle-option.active', this.container)?.dataset.value === 'on',
+    };
+  }
+
+  private showSyncStatus(status: SyncStatus): void {
+    const element = $('#sync-status', this.container);
+    if (!element) return;
+    element.className = `ai-status${syncStatusTone(status)}`;
+    element.textContent = syncStatusText(status);
+  }
+
+  // Sync Now keeps what the form holds, as Save would for these fields.
+  private async syncNow(): Promise<void> {
+    const button = $('#sync-now', this.container);
+    if (button?.classList.contains('is-busy')) return;
+    SyncService.setConfig(this.syncFormConfig());
+    button?.classList.add('is-busy');
+    try {
+      await SyncService.sync();
+    } finally {
+      button?.classList.remove('is-busy');
+    }
   }
 
   private setAiStatus(text: string, tone: 'ok' | 'err' | ''): void {
@@ -3698,6 +3802,10 @@ export class Settings {
     });
 
     StorageService.setLlmConfig(this.aiFormConfig());
+    const syncConfig = this.syncFormConfig();
+    const syncChanged = JSON.stringify(syncConfig) !== JSON.stringify(SyncService.getConfig());
+    SyncService.setConfig(syncConfig);
+    if (syncChanged && syncConfig.url) void SyncService.sync();
     // Turned on here: the first run starts now, as the prompt said.
     const genresWereOn = ProgramGenres.active;
     ProgramGenres.sync();

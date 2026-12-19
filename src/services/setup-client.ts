@@ -15,6 +15,7 @@ import type { OnlineSubtitleConfig } from './subtitle-search/types';
 import { capabilitySignature, completeServerUrl, keepContextFor, originOf } from './llm/config';
 import type { LlmConfig } from './llm/types';
 import { ROUTES, setupActionPath } from '../../shared/routes';
+import { SyncService, getSyncConfig, type SyncConfig } from './sync/sync-service';
 
 const log = createLogger('Setup');
 const TIMEOUT = 4000;
@@ -25,6 +26,7 @@ export type { ServiceInfo, SetupAction, SetupState };
 export interface SettingsChanges {
   subtitles: boolean;
   ai: boolean;
+  sync?: boolean;
 }
 
 class SetupClientImpl {
@@ -82,6 +84,7 @@ class SetupClientImpl {
     const playlists = StorageService.getPlaylists();
     const onlineSubtitles = StorageService.getOnlineSubtitleConfig();
     const llm = StorageService.getLlmConfig();
+    const sync = getSyncConfig();
     const state: SetupState = {
       playlists: playlists
         .filter(item => item.source !== 'upload' && item.source !== 'xtream')
@@ -127,6 +130,12 @@ class SetupClientImpl {
         model: llm.model,
         apiKeyConfigured: llm.apiKey.trim() !== '',
         extraHeadersConfigured: llm.extraHeaders.trim() !== '',
+      },
+      sync: {
+        url: sync.url,
+        username: sync.username,
+        passwordConfigured: sync.password !== '',
+        includeSources: sync.includeSources,
       },
     };
     try {
@@ -198,6 +207,9 @@ class SetupClientImpl {
     const epgActionIds: number[] = [];
     const subtitleActionIds: number[] = [];
     const llmActionIds: number[] = [];
+    const previousSync = getSyncConfig();
+    let sync: SyncConfig = { ...previousSync };
+    const syncActionIds: number[] = [];
 
     for (const action of actions) {
       if (!action || !Number.isSafeInteger(action.id)) continue;
@@ -336,6 +348,22 @@ class SetupClientImpl {
         });
         if (llm.capabilities && llm.capabilities.signature !== capabilitySignature(llm)) llm.capabilities = null;
         llmActionIds.push(action.id);
+      } else if (action.type === 'sync' &&
+          typeof action.url === 'string' &&
+          typeof action.username === 'string' &&
+          typeof action.includeSources === 'boolean') {
+        const url = action.url.trim();
+        const username = action.username.trim();
+        // A password the phone didn't resend stays only with the same file and
+        // login; it must never follow an address the phone typed.
+        const sameLogin = url === sync.url && username === sync.username;
+        sync = {
+          url,
+          username,
+          password: typeof action.password === 'string' ? action.password : sameLogin ? sync.password : '',
+          includeSources: action.includeSources,
+        };
+        syncActionIds.push(action.id);
       } else {
         log.warn('Ignoring invalid action:', action.id);
       }
@@ -353,6 +381,8 @@ class SetupClientImpl {
       !subtitlesChanged || StorageService.setOnlineSubtitleConfig(onlineSubtitles);
     const llmChanged = JSON.stringify(llm) !== JSON.stringify(previousLlm);
     const llmStored = !llmChanged || StorageService.setLlmConfig(llm);
+    const syncChanged = JSON.stringify(sync) !== JSON.stringify(previousSync);
+    if (syncChanged) SyncService.setConfig(sync);
 
     if (!playlistsStored) log.error('Playlist setup actions were not persisted');
     if (!epgStored) log.error('EPG setup action was not persisted');
@@ -360,13 +390,15 @@ class SetupClientImpl {
     if (!llmStored) log.error('AI setup action was not persisted');
     // At once, before the slower publish and acknowledgements, so an open
     // Settings form shows the new values before its Save could write old ones.
-    const changed = { subtitles: subtitlesChanged && subtitlesStored, ai: llmChanged && llmStored };
-    if (onSettingsChanged && (changed.subtitles || changed.ai)) onSettingsChanged(changed);
+    const changed = { subtitles: subtitlesChanged && subtitlesStored, ai: llmChanged && llmStored, sync: syncChanged };
+    if (onSettingsChanged && (changed.subtitles || changed.ai || changed.sync)) onSettingsChanged(changed);
+    if (syncChanged && sync.url) void SyncService.sync();
     const acknowledgedIds = [
       ...(playlistsStored ? playlistActionIds : []),
       ...(epgStored ? epgActionIds : []),
       ...(subtitlesStored ? subtitleActionIds : []),
       ...(llmStored ? llmActionIds : []),
+      ...syncActionIds,
     ];
     if (acknowledgedIds.length > 0 && await this.publishState()) {
       for (const id of acknowledgedIds) await this.acknowledgeAction(id);

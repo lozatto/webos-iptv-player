@@ -130,6 +130,23 @@ export function parseSetupAction(value: unknown): SetupActionPayload {
       ...(extraHeaders === undefined ? {} : { extraHeaders }),
     };
   }
+  if (input.type === 'sync') {
+    // Kept as typed: a password may begin or end with a space.
+    if (input.password !== undefined && (typeof input.password !== 'string' || input.password.length > 256)) {
+      throw new Error('Invalid sync password');
+    }
+    const password = input.password as string | undefined;
+    const url = typeof input.url === 'string' && input.url.trim() === ''
+      ? ''
+      : httpUrl(input.url, 'sync file URL');
+    return {
+      type: 'sync',
+      url,
+      username: stringValue(input.username, 'sync username', 256, false),
+      ...(password === undefined ? {} : { password }),
+      includeSources: booleanValue(input.includeSources, 'sync sources'),
+    };
+  }
   throw new Error('Invalid setup action type');
 }
 

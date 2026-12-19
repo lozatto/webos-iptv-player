@@ -16,6 +16,7 @@ import {
   flushCacheWrites,
 } from './services/idb-cache';
 import { SetupClient } from './services/setup-client';
+import { SyncService, type SyncChanges } from './services/sync/sync-service';
 import { CompanionClient } from './services/companion/companion-client';
 import { COMPANION_ASK_FEATURE } from './services/companion/companion-intent';
 import { LlmService } from './services/llm/llm-service';
@@ -460,6 +461,12 @@ class App {
     await this.loadData(false, !ReminderService.launchesChannel(this.coldLaunchParams()));
     // Cold launch from a "Watch now" alert: channels are loaded now, so tune.
     this.handleLaunchParams(this.coldLaunchParams());
+    // After the first load, so a sync's list refresh lands on loaded channels.
+    SyncService.start(
+      changes => this.onSyncApplied(changes),
+      // A list mid-edit would lose its pending moves under a synced order.
+      () => this.channelList.isEditing,
+    );
     // Spawning the service process can synchronously stall Luna on a cold TV.
     // Keep LAN setup off the critical path so cached channels render first.
     const bundledServiceReady = this.bundledService.start();
@@ -1396,6 +1403,33 @@ class App {
     // The Lock button came or went, shifting the search box under the panel.
     if (this.historyDropdown?.isOpen) this.openHistoryDropdown();
     if (concealmentChanged) this.livePreview?.refresh();
+  }
+
+  // Another TV's changes arrived through the sync file.
+  private onSyncApplied(changes: SyncChanges): void {
+    // New sources reload as a phone setup change does.
+    if (changes.sources) {
+      void this.onSettingsSaved('reload');
+      return;
+    }
+    const current = this.viewStack[this.viewStack.length - 1];
+    if (changes.customization) {
+      PlaylistService.applyCustomization();
+      this.player.syncCurrentIndex('refresh');
+      ProgramGenres.scopeChanged();
+    }
+    if (changes.favorites || changes.customization) {
+      if (current === 'channels') this.channelList.render(false);
+      else if (current === 'epg') this.epgGrid.render();
+      this.sidebar.refresh(true);
+      this.livePreview?.refresh();
+      this.companion?.listsChanged();
+    }
+    if (changes.catalog) {
+      if (current === 'movies') this.movies.refreshPlaybackState();
+      else if (current === 'series') this.series.refreshPlaybackState();
+      else if (current === 'settings') this.settings.refreshCollectionCounts();
+    }
   }
 
   // The phone remote acts through the same paths as the TV's own remote.

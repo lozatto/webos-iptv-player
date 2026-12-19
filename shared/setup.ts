@@ -29,6 +29,14 @@ export interface AiState {
   extraHeadersConfigured: boolean;
 }
 
+// Sync between TVs through one shared WebDAV file.
+export interface SyncSetupState {
+  url: string;
+  username: string;
+  passwordConfigured: boolean;
+  includeSources: boolean;
+}
+
 export interface ManualEpgSource {
   url: string;
   // Empty means the source applies to every playlist.
@@ -52,6 +60,7 @@ export interface SetupState {
   manualEpgSources: ManualEpgSource[];
   onlineSubtitles: OnlineSubtitleState;
   ai: AiState;
+  sync: SyncSetupState;
 }
 
 export interface OpenSubtitlesCredentials {
@@ -80,6 +89,15 @@ export type SetupActionPayload =
       // Omitted keeps the TV's value; an empty string clears it.
       apiKey?: string;
       extraHeaders?: string;
+    }
+  | {
+      type: 'sync';
+      // Empty turns sync off.
+      url: string;
+      username: string;
+      // Omitted keeps the TV's value; an empty string clears it.
+      password?: string;
+      includeSources: boolean;
     };
 
 export type SetupAction = SetupActionPayload & { id: number };

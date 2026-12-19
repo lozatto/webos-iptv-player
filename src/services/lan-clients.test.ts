@@ -57,6 +57,16 @@ storageMock.setLlmConfig.mockImplementation((config: unknown) => {
 });
 
 vi.mock('../services/storage-service', () => ({ StorageService: storageMock }));
+const syncMock = vi.hoisted(() => ({
+  config: { url: '', username: '', password: '', includeSources: false },
+  setConfig: vi.fn(),
+  sync: vi.fn(),
+}));
+syncMock.setConfig.mockImplementation((config: typeof syncMock.config) => { syncMock.config = config; });
+vi.mock('./sync/sync-service', () => ({
+  getSyncConfig: () => ({ ...syncMock.config }),
+  SyncService: { setConfig: syncMock.setConfig, sync: syncMock.sync },
+}));
 vi.mock('../utils/fetch-helper', () => ({ fetchWithTimeout: fetchWithTimeoutMock }));
 const guardedSourceIds = vi.hoisted(() => new Set<string>());
 vi.mock('../services/parental-control', () => ({
@@ -376,7 +386,48 @@ describe('SetupClient.applyPendingActions', () => {
         apiKeyConfigured: false,
         extraHeadersConfigured: false,
       },
+      sync: {
+        url: '',
+        username: '',
+        passwordConfigured: false,
+        includeSources: false,
+      },
     });
+  });
+
+  it('applies phone sync settings, keeping the password only for the same login', async () => {
+    syncMock.config = { url: 'https://host/dav/a.json', username: 'u1', password: 'old', includeSources: false };
+    const settingsChanged = vi.fn();
+    fetchWithTimeoutMock
+      .mockResolvedValueOnce(jsonResponse([
+        { id: 30, type: 'sync', url: 'https://host/dav/a.json', username: 'u1', includeSources: true },
+      ]))
+      .mockResolvedValue(jsonResponse({ updated: true }));
+    await SetupClient.applyPendingActions(settingsChanged);
+    expect(syncMock.config).toEqual({ url: 'https://host/dav/a.json', username: 'u1', password: 'old', includeSources: true });
+    expect(settingsChanged).toHaveBeenCalledWith({ subtitles: false, ai: false, sync: true });
+    expect(syncMock.sync).toHaveBeenCalled();
+    const stateRequest = fetchWithTimeoutMock.mock.calls.find(call =>
+      call[0] === 'http://127.0.0.1:8890/setup-state');
+    const published = JSON.parse(String(stateRequest![1].body));
+    expect(published.sync).toEqual({
+      url: 'https://host/dav/a.json', username: 'u1', passwordConfigured: true, includeSources: true,
+    });
+    expect(JSON.stringify(published)).not.toContain('old');
+
+    fetchWithTimeoutMock.mockReset();
+    fetchWithTimeoutMock
+      .mockResolvedValueOnce(jsonResponse([
+        { id: 31, type: 'sync', url: 'https://other/dav/a.json', username: 'u1', includeSources: true },
+      ]))
+      .mockResolvedValue(jsonResponse({ updated: true }));
+    await SetupClient.applyPendingActions();
+    expect(syncMock.config.password).toBe('');
+    expect(fetchWithTimeoutMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:8890/setup-actions/31',
+      { method: 'DELETE' },
+      4000,
+    );
   });
 
   it('keeps an omitted AI key on the same server and never publishes it', async () => {

@@ -287,6 +287,41 @@
           <p class="config-status" aria-live="polite"></p>
         </form>
       </details>
+      <details class="config-group">
+        <summary><span class="config-type">SYNC</span><span data-message="syncTitle">Sync between TVs</span></summary>
+        <form class="config-fields" data-action="sync">
+          <div class="config-provider-status" data-message="syncHint">Keeps favorites, channel list edits, the Watchlist, watched titles, and Continue Watching the same on every TV set to the same file. Works with any WebDAV server or cloud storage.</div>
+          <label class="config-field">
+            <span data-message="syncFileUrl">File URL</span>
+            <input class="config-input" name="syncUrl" type="text" inputmode="url"
+              autocapitalize="off" spellcheck="false" autocomplete="off"
+              placeholder="https://host/dav/iptv-sync.json">
+          </label>
+          <div class="config-provider-status" data-message="syncFileUrlHint">A WebDAV address of a .json file, or of a folder ending in “/”. Leave it empty to turn sync off.</div>
+          <div class="config-row">
+            <label class="config-field">
+              <span data-message="username">Username</span>
+              <input class="config-input" name="syncUsername" type="text"
+                autocapitalize="off" spellcheck="false" autocomplete="off">
+            </label>
+            <label class="config-field">
+              <span data-message="password">Password</span>
+              <input class="config-input" name="syncPassword" type="password" autocomplete="off">
+            </label>
+          </div>
+          <label class="config-field">
+            <span data-message="syncSources">Share sources</span>
+            <select class="config-input" name="syncSources">
+              <option value="off" data-message="disabled">Disabled</option>
+              <option value="on" data-message="enabled">Enabled</option>
+            </select>
+          </label>
+          <div class="config-provider-status" data-message="syncSourcesHint">Also shares playlists and Xtream accounts, passwords included, with every TV that uses the file.</div>
+          <button class="config-save" type="submit"
+            data-message="saveSyncSettings">Save sync settings</button>
+          <p class="config-status" aria-live="polite"></p>
+        </form>
+      </details>
     </div>
     <div class="upload-heading" data-message="uploadM3uFiles">Upload M3U files</div>
     <label class="drop" id="drop">

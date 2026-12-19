@@ -316,6 +316,15 @@ export const CONFIG = {
     DOWNLOAD_CAP_MS: 15 * 60 * 1000,
   },
 
+  // Sync between TVs through one shared WebDAV file.
+  SYNC: {
+    INTERVAL_MS: 30_000,
+    TIMEOUT_MS: 15_000,
+    MAX_BYTES: 4 * 1024 * 1024,
+    // A write another TV raced is merged again this many times.
+    MAX_ATTEMPTS: 3,
+  },
+
   CHANNEL_HEALTH: {
     CONCURRENCY: 4,
     TIMEOUT_MS: 8000,

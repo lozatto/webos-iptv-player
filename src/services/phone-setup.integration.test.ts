@@ -10,6 +10,7 @@ import { searchSubtitleLanguages } from '../../shared/subtitle-languages';
 import { StorageService } from './storage-service';
 import { setServicePort } from './service-http';
 import { SetupClient } from './setup-client';
+import { SyncService } from './sync/sync-service';
 
 let server: http.Server;
 let baseUrl: string;
@@ -75,6 +76,9 @@ describe('phone setup synchronization', () => {
     await submit({
       type: 'ai', baseUrl: 'http://host:8080/v1', model: 'm1', apiKey: 'ai-key-secret',
     });
+    await submit({
+      type: 'sync', url: 'http://127.0.0.1:1/iptv-sync.json', username: 'u3', password: 'sync-secret', includeSources: false,
+    });
 
     await expect(SetupClient.applyPendingActions()).resolves.toBe(true);
 
@@ -119,6 +123,9 @@ describe('phone setup synchronization', () => {
       model: 'm1',
       apiKey: 'ai-key-secret',
     });
+    expect(SyncService.getConfig()).toEqual({
+      url: 'http://127.0.0.1:1/iptv-sync.json', username: 'u3', password: 'sync-secret', includeSources: false,
+    });
     expect(await (await fetch(`${baseUrl}/setup-actions`)).json()).toEqual([]);
 
     const state = await (await fetch(`${baseUrl}/setup-state${setupToken}`)).json();
@@ -154,7 +161,14 @@ describe('phone setup synchronization', () => {
         apiKeyConfigured: true,
         extraHeadersConfigured: false,
       },
+      sync: {
+        url: 'http://127.0.0.1:1/iptv-sync.json',
+        username: 'u3',
+        passwordConfigured: true,
+        includeSources: false,
+      },
     });
+    expect(JSON.stringify(state)).not.toContain('sync-secret');
     expect((state as { xtreamAccounts: Array<Record<string, unknown>> })
       .xtreamAccounts[0]).not.toHaveProperty('password');
     expect(JSON.stringify(state)).not.toContain('password-secret');

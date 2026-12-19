@@ -1148,7 +1148,8 @@ html[data-animation="essential"] .settings-nav-list .settings-nav-item {
 }
 
 /* The section intro sits under its title like the first setting would. */
-.settings-item-hint.ai-intro {
+.settings-item-hint.ai-intro,
+.settings-item-hint.sync-intro {
   margin: 0 0 20px;
 }
 
